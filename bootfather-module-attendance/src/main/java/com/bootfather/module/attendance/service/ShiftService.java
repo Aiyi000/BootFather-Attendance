@@ -8,6 +8,8 @@ import com.bootfather.module.attendance.domain.ShiftEntity;
 import com.bootfather.module.attendance.domain.ShiftSegmentEntity;
 import com.bootfather.module.attendance.mapper.IamDirectoryMapper;
 import com.bootfather.module.attendance.mapper.ShiftDepartmentMapper;
+import com.bootfather.module.attendance.domain.ScheduleEntity;
+import com.bootfather.module.attendance.mapper.ScheduleMapper;
 import com.bootfather.module.attendance.mapper.ShiftMapper;
 import com.bootfather.module.attendance.mapper.ShiftSegmentMapper;
 import com.bootfather.module.attendance.model.SaveShiftCommand;
@@ -38,15 +40,17 @@ public class ShiftService {
     private final ShiftSegmentMapper segmentMapper;
     private final ShiftDepartmentMapper shiftDeptMapper;
     private final IamDirectoryMapper iamDirectoryMapper;
+    private final ScheduleMapper scheduleMapper;
     private final AttendanceScopeService scope;
 
     public ShiftService(ShiftMapper shiftMapper, ShiftSegmentMapper segmentMapper,
                         ShiftDepartmentMapper shiftDeptMapper, IamDirectoryMapper iamDirectoryMapper,
-                        AttendanceScopeService scope) {
+                        ScheduleMapper scheduleMapper, AttendanceScopeService scope) {
         this.shiftMapper = shiftMapper;
         this.segmentMapper = segmentMapper;
         this.shiftDeptMapper = shiftDeptMapper;
         this.iamDirectoryMapper = iamDirectoryMapper;
+        this.scheduleMapper = scheduleMapper;
         this.scope = scope;
     }
 
@@ -292,12 +296,16 @@ public class ShiftService {
     }
 
     /**
-     * 删除班次（连带段与适用部门）。
-     * 原系统有「已有排班引用则拒绝删除」校验；排班表阶段 2b 建好后在此补引用校验（遗留）。
+     * 删除班次（连带段与适用部门）：仍有排班引用时拒绝删除（原系统口径，阶段 2b 补齐）。
      */
     @Transactional
     public void delete(Long id) {
         requireShift(id);
+        long referenced = scheduleMapper.selectCount(new LambdaQueryWrapper<ScheduleEntity>()
+                .eq(ScheduleEntity::getShiftId, id));
+        if (referenced > 0) {
+            throw badRequest("该班次已有排班在使用，不能删除；可以先停用，或把相关排班改成其他班次。");
+        }
         segmentMapper.delete(new LambdaQueryWrapper<ShiftSegmentEntity>()
                 .eq(ShiftSegmentEntity::getShiftId, id));
         shiftDeptMapper.delete(new LambdaQueryWrapper<ShiftDepartmentEntity>()

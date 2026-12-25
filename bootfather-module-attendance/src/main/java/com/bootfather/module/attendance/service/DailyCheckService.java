@@ -1,0 +1,174 @@
+package com.bootfather.module.attendance.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.bootfather.module.attendance.domain.DailyCheckEntity;
+import com.bootfather.module.attendance.domain.EmployeeEntity;
+import com.bootfather.module.attendance.domain.PunchRecordEntity;
+import com.bootfather.module.attendance.domain.ScheduleEntity;
+import com.bootfather.module.attendance.domain.ShiftEntity;
+import com.bootfather.module.attendance.mapper.DailyCheckMapper;
+import com.bootfather.module.attendance.mapper.EmployeeMapper;
+import com.bootfather.module.attendance.mapper.IamDirectoryMapper;
+import com.bootfather.module.attendance.mapper.PunchRecordMapper;
+import com.bootfather.module.attendance.mapper.ScheduleMapper;
+import com.bootfather.module.attendance.mapper.ShiftMapper;
+import com.bootfather.module.attendance.model.DailyCheckView;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 每日核对服务（移植自原考勤系统 AttendanceCheckService）：以排班为驱动逐人逐段判定，
+ * 结果一员工一天一行、重跑复用旧行更新（幂等 upsert）。
+ *
+ * <p>与原系统的差异（阶段取舍）：原系统核对前先同步当日打卡（Mock/钉钉），
+ * 本阶段打卡靠手动录入，同步阶段 2d 再接；已批准请假整天豁免依赖审批数据，
+ * 审批阶段 2c 接入前请假日会按缺卡/缺勤判定（已知缺口，勿据此对账）。</p>
+ */
+@Service
+public class DailyCheckService {
+
+    private final ScheduleMapper scheduleMapper;
+    private final PunchRecordMapper punchMapper;
+    private final DailyCheckMapper checkMapper;
+    private final EmployeeMapper employeeMapper;
+    private final ShiftMapper shiftMapper;
+    private final IamDirectoryMapper iamDirectoryMapper;
+    private final ShiftService shiftService;
+    private final AttendanceScopeService scope;
+
+    @Value("${bootfather.plugins.attendance.check.late-tolerance-minutes:15}")
+    private int lateTolerance;
+
+    @Value("${bootfather.plugins.attendance.check.early-tolerance-minutes:15}")
+    private int earlyTolerance;
+
+    public DailyCheckService(ScheduleMapper scheduleMapper, PunchRecordMapper punchMapper,
+                             DailyCheckMapper checkMapper, EmployeeMapper employeeMapper,
+                             ShiftMapper shiftMapper, IamDirectoryMapper iamDirectoryMapper,
+                             ShiftService shiftService, AttendanceScopeService scope) {
+        this.scheduleMapper = scheduleMapper;
+        this.punchMapper = punchMapper;
+        this.checkMapper = checkMapper;
+        this.employeeMapper = employeeMapper;
+        this.shiftMapper = shiftMapper;
+        this.iamDirectoryMapper = iamDirectoryMapper;
+        this.shiftService = shiftService;
+        this.scope = scope;
+    }
+
+    /** 某日核对结果（范围过滤：负责人本部门及下级、员工仅自己）。 */
+    public List<DailyCheckView> list(LocalDate date) {
+        Set<Long> scoped = scope.scopedEmployeeIds();
+        return checkMapper.selectList(new LambdaQueryWrapper<DailyCheckEntity>()
+                        .eq(DailyCheckEntity::getWorkDate, date)
+                        .orderByAsc(DailyCheckEntity::getEmployeeId))
+                .stream()
+                .filter(c -> scoped == null || scoped.contains(c.getEmployeeId()))
+                .map(this::toView)
+                .toList();
+    }
+
+    /** 手动触发核对：范围由当前用户数据范围决定（超管/人事全员、负责人本部门及下级、员工仅自己）。 */
+    @Transactional
+    public List<DailyCheckView> runForCurrentUser(LocalDate date) {
+        return runCheck(date, scope.scopedEmployeeIds());
+    }
+
+    /**
+     * 核对某日全部排班（employeeIds 为 null=全部，空集=谁都不核对，原口径）。
+     * 定时任务无登录上下文调用本方法（null 全员）。
+     */
+    @Transactional
+    public List<DailyCheckView> runCheck(LocalDate date, Set<Long> employeeIds) {
+        List<ScheduleEntity> schedules = scheduleMapper.selectList(
+                new LambdaQueryWrapper<ScheduleEntity>()
+                        .eq(ScheduleEntity::getWorkDate, date)
+                        .orderByAsc(ScheduleEntity::getEmployeeId));
+        Map<Long, PunchRecordEntity> punchesByEmp = new HashMap<>();
+        for (PunchRecordEntity record : punchMapper.selectList(
+                new LambdaQueryWrapper<PunchRecordEntity>().eq(PunchRecordEntity::getWorkDate, date))) {
+            punchesByEmp.put(record.getEmployeeId(), record);
+        }
+
+        List<DailyCheckView> out = new ArrayList<>();
+        for (ScheduleEntity schedule : schedules) {
+            if (employeeIds != null && !employeeIds.contains(schedule.getEmployeeId())) {
+                continue;
+            }
+            PunchRecordEntity record = punchesByEmp.get(schedule.getEmployeeId());
+            List<LocalTime> punches = record == null ? List.of()
+                    : AttendanceSupport.punchesFromJson(
+                            record.getPunchesJson(), record.getCheckIn(), record.getCheckOut());
+            SegmentCheck.DayResult verdict = SegmentCheck.evaluate(
+                    defsOf(schedule), punches, date, lateTolerance, earlyTolerance);
+
+            DailyCheckEntity result = checkMapper.selectOne(new LambdaQueryWrapper<DailyCheckEntity>()
+                    .eq(DailyCheckEntity::getEmployeeId, schedule.getEmployeeId())
+                    .eq(DailyCheckEntity::getWorkDate, date)
+                    .last("LIMIT 1"));
+            if (result == null) {
+                result = new DailyCheckEntity();
+                result.setEmployeeId(schedule.getEmployeeId());
+                result.setWorkDate(date);
+            }
+            result.setStatus(verdict.status());
+            result.setReason(verdict.reason());
+            result.setScheduledHours(schedule.getScheduledHours());
+            result.setActualHours(verdict.actualHours());
+            result.setSegmentDetailsJson(AttendanceSupport.segmentsToJson(verdict.segments()));
+            if (result.getId() == null) {
+                checkMapper.insert(result);
+            } else {
+                checkMapper.update(null, new LambdaUpdateWrapper<DailyCheckEntity>()
+                        .eq(DailyCheckEntity::getId, result.getId())
+                        .set(DailyCheckEntity::getStatus, result.getStatus())
+                        .set(DailyCheckEntity::getReason, result.getReason())
+                        .set(DailyCheckEntity::getScheduledHours, result.getScheduledHours())
+                        .set(DailyCheckEntity::getActualHours, result.getActualHours())
+                        .set(DailyCheckEntity::getSegmentDetailsJson, result.getSegmentDetailsJson()));
+            }
+            out.add(toView(result));
+        }
+        return out;
+    }
+
+    /** 排班对应的段定义：有班次用班次现行段（改班次后重跑按新段判定，原口径），否则排班起止拼一段。 */
+    List<SegmentCheck.SegDef> defsOf(ScheduleEntity schedule) {
+        if (schedule.getShiftId() != null) {
+            ShiftEntity shift = shiftMapper.selectById(schedule.getShiftId());
+            if (shift != null) {
+                return SegmentCheck.segmentsOf(shift, shiftService.segmentsOf(shift.getId()));
+            }
+        }
+        return SegmentCheck.singleSegment(schedule.getStartTime(), schedule.getEndTime());
+    }
+
+    int lateTolerance() {
+        return lateTolerance;
+    }
+
+    int earlyTolerance() {
+        return earlyTolerance;
+    }
+
+    private DailyCheckView toView(DailyCheckEntity check) {
+        EmployeeEntity employee = employeeMapper.selectById(check.getEmployeeId());
+        Map<Long, String> deptNames = AttendanceSupport.deptNames(iamDirectoryMapper);
+        return new DailyCheckView(check.getId(), check.getEmployeeId(),
+                employee == null ? "" : employee.getName(),
+                employee == null ? null : employee.getDeptId(),
+                employee == null ? "" : AttendanceSupport.deptName(deptNames, employee.getDeptId()),
+                check.getWorkDate(), check.getStatus(), check.getReason(),
+                check.getScheduledHours(), check.getActualHours(),
+                AttendanceSupport.segmentsFromJson(check.getSegmentDetailsJson()));
+    }
+}
