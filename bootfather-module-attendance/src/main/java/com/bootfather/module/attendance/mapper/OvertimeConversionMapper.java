@@ -2,7 +2,11 @@ package com.bootfather.module.attendance.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.bootfather.module.attendance.domain.OvertimeConversionEntity;
+import java.util.List;
+import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 /**
  * OvertimeConversion Mapper。自定义查询走 MyBatis-Plus 条件构造器（逻辑删除自动拼接）；
@@ -10,4 +14,10 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface OvertimeConversionMapper extends BaseMapper<OvertimeConversionEntity> {
+
+    @Select("SELECT * FROM bf_att_overtime_conversion WHERE approval_id = #{approvalId} AND deleted = 0")
+    Optional<OvertimeConversionEntity> findByApprovalId(@Param("approvalId") Long approvalId);
+
+    @Select("SELECT * FROM bf_att_overtime_conversion WHERE employee_id = #{employeeId} AND deleted = 0 ORDER BY id DESC")
+    List<OvertimeConversionEntity> findByEmployeeId(@Param("employeeId") Long employeeId);
 }

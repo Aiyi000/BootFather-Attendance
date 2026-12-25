@@ -34,6 +34,9 @@ public class EmployeeEntity extends AuditableEntity {
     private Integer sortOrder;
     /** ACTIVE 在职 / DISABLED 停用 */
     private String status;
+    /** 部门名（非表字段，审批/报表展示时由 IAM 目录填充）。 */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private String deptName;
 
     public Long getIamUserId() {
         return iamUserId;
@@ -105,4 +108,7 @@ public class EmployeeEntity extends AuditableEntity {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public String getDeptName() { return deptName; }
+    public void setDeptName(String deptName) { this.deptName = deptName; }
 }

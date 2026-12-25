@@ -2,7 +2,10 @@ package com.bootfather.module.attendance.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.bootfather.module.attendance.domain.OvertimePolicyEntity;
+import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 /**
  * 考勤组加班策略 Mapper。
@@ -12,4 +15,7 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface OvertimePolicyMapper extends BaseMapper<OvertimePolicyEntity> {
+
+    @Select("SELECT * FROM bf_att_overtime_policy WHERE group_id = #{groupId} AND deleted = 0")
+    Optional<OvertimePolicyEntity> findByGroupId(@Param("groupId") Long groupId);
 }

@@ -127,3 +127,9 @@ bootfather:
       enabled: ${BF_PLUGIN_WORKFLOW_ENABLED:true}
     attendance:
       enabled: ${BF_PLUGIN_ATTENDANCE_ENABLED:true}
+# WarmFlow 审批引擎（考勤插件阶段2c）：权限处理器与全局监听器为考勤模块 Spring Bean，
+# 类无无参构造，引擎回落 Spring 容器取 Bean 以便注入。JsonConvert 由 sb4 starter 的
+# Jackson3 插件经 SPI 提供，不再需要原系统自写的 JacksonJsonConvert。
+warm-flow:
+  permission-handler-path: com.bootfather.module.attendance.workflow.AttendancePermissionHandler
+  global-listener-path: com.bootfather.module.attendance.workflow.AttendanceFlowListener

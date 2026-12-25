@@ -3,6 +3,7 @@ package com.bootfather.module.attendance.domain;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.bootfather.core.framework.persistence.AuditableEntity;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 加班转换记录（对应表 {@code bf_att_overtime_conversion}，本阶段占位）。
@@ -29,6 +30,18 @@ public class OvertimeConversionEntity extends AuditableEntity {
     private Double workHours;
     /** PENDING/DECIDED */
     private String status;
+    /** 申请人部门 IAM id（范围判定，2c 补） */
+    private Long deptId;
+    /** 申请人部门名快照（2c 补） */
+    private String deptName;
+    /** PENDING/COMP_OFF/WORK_HOURS/SPLIT（2c 补） */
+    private String mode;
+    /** 决定人 IAM 账号 id，自动处理为空（2c 补） */
+    private Long decidedBy;
+    /** 决定时间（2c 补） */
+    private LocalDateTime decidedAt;
+    /** 转调休到期时间（2c 补） */
+    private LocalDateTime expiresAt;
 
     public Long getEmployeeId() {
         return employeeId;
@@ -93,4 +106,23 @@ public class OvertimeConversionEntity extends AuditableEntity {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public Long getDeptId() { return deptId; }
+    public void setDeptId(Long deptId) { this.deptId = deptId; }
+    public String getDeptName() { return deptName; }
+    public void setDeptName(String deptName) { this.deptName = deptName; }
+    public String getMode() { return mode; }
+    public void setMode(String mode) { this.mode = mode; }
+    /** 决策时折算比例快照（原 ratioApplied，与 ratio 同列）。 */
+    public Double getRatioApplied() { return ratio; }
+    public void setRatioApplied(Double ratioApplied) { this.ratio = ratioApplied; }
+    /** 加班日期（原 overtimeDate，与 workDate 同列）。 */
+    public LocalDate getOvertimeDate() { return workDate; }
+    public void setOvertimeDate(LocalDate overtimeDate) { this.workDate = overtimeDate; }
+    public Long getDecidedBy() { return decidedBy; }
+    public void setDecidedBy(Long decidedBy) { this.decidedBy = decidedBy; }
+    public LocalDateTime getDecidedAt() { return decidedAt; }
+    public void setDecidedAt(LocalDateTime decidedAt) { this.decidedAt = decidedAt; }
+    public LocalDateTime getExpiresAt() { return expiresAt; }
+    public void setExpiresAt(LocalDateTime expiresAt) { this.expiresAt = expiresAt; }
 }

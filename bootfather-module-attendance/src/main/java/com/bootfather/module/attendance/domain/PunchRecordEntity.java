@@ -4,6 +4,11 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import com.bootfather.core.framework.persistence.AuditableEntity;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 打卡记录（对应表 {@code bf_att_punch_record}，迁移自考勤系统 attendance_records）。
@@ -175,5 +180,55 @@ public class PunchRecordEntity extends AuditableEntity {
 
     public void setRawJson(String rawJson) {
         this.rawJson = rawJson;
+    }
+
+    /** 全部打卡时刻（解析 punchesJson；为空由首末打卡推导，原 getPunches 口径）。 */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private transient List<LocalTime> punches;
+
+    public List<LocalTime> getPunches() {
+        if (punches != null) {
+            return punches;
+        }
+        List<LocalTime> parsed = new ArrayList<>();
+        if (punchesJson != null && !punchesJson.isBlank()) {
+            Matcher matcher = Pattern.compile("(\\d{2}):(\\d{2})(?::(\\d{2}))?").matcher(punchesJson);
+            while (matcher.find()) {
+                parsed.add(LocalTime.of(Integer.parseInt(matcher.group(1)),
+                        Integer.parseInt(matcher.group(2)),
+                        matcher.group(3) == null ? 0 : Integer.parseInt(matcher.group(3))));
+            }
+        } else if (checkIn != null) {
+            parsed.add(checkIn);
+            if (checkOut != null) {
+                parsed.add(checkOut);
+            }
+        }
+        punches = parsed;
+        return punches;
+    }
+
+    public void setPunches(List<LocalTime> punches) {
+        this.punches = punches;
+    }
+
+    /** 保存前同步 punchesJson 与首末打卡冗余（原 prepareForSave 口径：按传入顺序存，夜班首末不反）。 */
+    public void prepareForSave() {
+        List<LocalTime> list = getPunches();
+        if (list == null || list.isEmpty()) {
+            this.punchesJson = null;
+            return;
+        }
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("HH:mm:ss");
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('"').append(list.get(i).format(fmt)).append('"');
+        }
+        this.punchesJson = sb.append(']').toString();
+        this.checkIn = list.get(0);
+        this.checkOut = list.get(list.size() - 1);
     }
 }

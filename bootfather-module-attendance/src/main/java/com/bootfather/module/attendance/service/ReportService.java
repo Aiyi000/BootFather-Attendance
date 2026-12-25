@@ -5,12 +5,16 @@ import com.bootfather.core.framework.api.StandardErrorCode;
 import com.bootfather.core.framework.exception.BootFatherException;
 import com.bootfather.module.attendance.domain.DailyCheckEntity;
 import com.bootfather.module.attendance.domain.EmployeeEntity;
+import com.bootfather.module.attendance.domain.HolidayBalance;
+import com.bootfather.module.attendance.domain.LeaveRecord;
 import com.bootfather.module.attendance.domain.OvertimeConversionEntity;
 import com.bootfather.module.attendance.domain.PunchRecordEntity;
 import com.bootfather.module.attendance.domain.ScheduleEntity;
 import com.bootfather.module.attendance.mapper.DailyCheckMapper;
 import com.bootfather.module.attendance.mapper.EmployeeMapper;
+import com.bootfather.module.attendance.mapper.HolidayBalanceMapper;
 import com.bootfather.module.attendance.mapper.IamDirectoryMapper;
+import com.bootfather.module.attendance.mapper.LeaveMapper;
 import com.bootfather.module.attendance.mapper.OvertimeConversionMapper;
 import com.bootfather.module.attendance.mapper.PunchRecordMapper;
 import com.bootfather.module.attendance.mapper.ScheduleMapper;
@@ -34,8 +38,9 @@ import org.springframework.stereotype.Service;
  * 逐日明细判定优先用已有核对结果，未核对且非未来日按逐段规则现场推算（不写库），
  * 未来排班日记 PENDING「未到打卡日」不计正常/异常。</p>
  *
- * <p>阶段缺口：请假小时/剩余年假依赖审批与假期余额（2c），本阶段为 0；
- * 加班转工时读 bf_att_overtime_conversion 的 DECIDED 行（2c 写入前为 0）。</p>
+ * <p>请假小时/剩余年假已接审批与假期余额（2c，原口径：部门汇总请假小时为
+ * 当月已批准请假记录 hours 之和、剩余年假为员工当年余额之和；逐日明细请假日
+ * 记 NORMAL「请假（类型名）」、请假小时按天均摊）。</p>
  */
 @Service
 public class ReportService {
@@ -48,12 +53,15 @@ public class ReportService {
     private final IamDirectoryMapper iamDirectoryMapper;
     private final DailyCheckService checkService;
     private final AttendanceScopeService scope;
+    private final LeaveMapper leaveMapper;
+    private final HolidayBalanceMapper holidayBalanceMapper;
 
     public ReportService(EmployeeMapper employeeMapper, ScheduleMapper scheduleMapper,
                          PunchRecordMapper punchMapper, DailyCheckMapper checkMapper,
                          OvertimeConversionMapper conversionMapper,
                          IamDirectoryMapper iamDirectoryMapper,
-                         DailyCheckService checkService, AttendanceScopeService scope) {
+                         DailyCheckService checkService, AttendanceScopeService scope,
+                         LeaveMapper leaveMapper, HolidayBalanceMapper holidayBalanceMapper) {
         this.employeeMapper = employeeMapper;
         this.scheduleMapper = scheduleMapper;
         this.punchMapper = punchMapper;
@@ -62,6 +70,8 @@ public class ReportService {
         this.iamDirectoryMapper = iamDirectoryMapper;
         this.checkService = checkService;
         this.scope = scope;
+        this.leaveMapper = leaveMapper;
+        this.holidayBalanceMapper = holidayBalanceMapper;
     }
 
     /** 部门月度汇总（负责人只看到本部门及下级行）。 */
@@ -93,12 +103,18 @@ public class ReportService {
             long normal = deptChecks.stream().filter(c -> "NORMAL".equals(c.getStatus())).count();
             long abnormal = deptChecks.stream().filter(c -> "ABNORMAL".equals(c.getStatus())).count();
             Long deptId = entry.getKey() < 0 ? null : entry.getKey();
+            double leaveHours = leaveMapper.findApprovedInRange(start, end).stream()
+                    .filter(l -> empIds.contains(l.getEmployeeId()))
+                    .mapToDouble(LeaveRecord::getHours).sum();
+            double remainingAnnual = entry.getValue().stream()
+                    .mapToDouble(e -> holidayBalanceMapper.findByEmployeeIdAndBalanceYear(e.getId(), year)
+                            .map(HolidayBalance::getAnnualRemaining).orElse(0.0)).sum();
             rows.add(new MonthlyReportView.DeptRow(deptId,
                     deptId == null ? "未分部门" : AttendanceSupport.deptName(deptNames, deptId),
                     entry.getValue().size(),
                     round2(scheduled), round2(actual),
                     round2(convertedWorkHours(empIds, start, end)),
-                    normal, abnormal, 0, 0));
+                    normal, abnormal, leaveHours, round2(remainingAnnual)));
         }
         rows.sort((a, b) -> a.deptName().compareTo(b.deptName()));
         return rows;
@@ -160,6 +176,16 @@ public class ReportService {
         Map<Long, Map<LocalDate, DailyCheckEntity>> checkByEmp = byEmployeeDay(
                 checksBetween(first, last), DailyCheckEntity::getEmployeeId, DailyCheckEntity::getWorkDate, empIds);
         Map<Long, String> deptNames = AttendanceSupport.deptNames(iamDirectoryMapper);
+        // 已批准请假按员工展开到每一天（原口径）
+        Map<Long, Map<LocalDate, LeaveRecord>> leaveByEmp = new HashMap<>();
+        for (LeaveRecord leave : leaveMapper.findApprovedInRange(first, last)) {
+            if (!empIds.contains(leave.getEmployeeId()) || leave.getStartDate() == null || leave.getEndDate() == null) {
+                continue;
+            }
+            for (LocalDate d = leave.getStartDate(); !d.isAfter(leave.getEndDate()); d = d.plusDays(1)) {
+                leaveByEmp.computeIfAbsent(leave.getEmployeeId(), k -> new HashMap<>()).putIfAbsent(d, leave);
+            }
+        }
         LocalDate today = LocalDate.now();
 
         List<MonthlyReportView.EmployeeRow> empRows = new ArrayList<>();
@@ -172,6 +198,7 @@ public class ReportService {
             long late = 0;
             long early = 0;
             long absent = 0;
+            double leaveHours = 0;
             for (LocalDate d : days) {
                 ScheduleEntity sch = schedByEmp.getOrDefault(e.getId(), Map.of()).get(d);
                 PunchRecordEntity rec = punchByEmp.getOrDefault(e.getId(), Map.of()).get(d);
@@ -190,7 +217,16 @@ public class ReportService {
                     String shiftEnd = timeText(sch.getEndTime());
                     String checkIn = timeText(rec == null ? null : rec.getCheckIn());
                     String checkOut = timeText(rec == null ? null : rec.getCheckOut());
-                    if (chk != null) {
+                    LeaveRecord leave = leaveByEmp.getOrDefault(e.getId(), Map.of()).get(d);
+                    if (leave != null) {
+                        // 已批准请假覆盖当天：与每日核对一致记正常（请假），实际工时 0（原口径）
+                        normal++;
+                        leaveHours += leave.getHours() / Math.max(1, leaveDurationDays(leave));
+                        cell = new MonthlyReportView.Cell(d.toString(), shiftName, shiftStart, shiftEnd,
+                                nullToZero(sch.getScheduledHours()), checkIn, checkOut,
+                                0, "NORMAL", false,
+                                "请假（" + checkService.leaveTypeName(leave.getType()) + "）", List.of());
+                    } else if (chk != null) {
                         totalActual += nullToZero(chk.getActualHours());
                         boolean bad = "ABNORMAL".equals(chk.getStatus());
                         if (bad) {
@@ -247,10 +283,20 @@ public class ReportService {
                     AttendanceSupport.deptName(deptNames, e.getDeptId()),
                     round2(totalScheduled), round2(totalActual),
                     round2(convertedWorkHours(Set.of(e.getId()), first, last)),
-                    normal, abnormal, late, early, absent, 0, 0, cells));
+                    normal, abnormal, late, early, absent, round2(leaveHours),
+                    round2(holidayBalanceMapper.findByEmployeeIdAndBalanceYear(e.getId(), year)
+                            .map(HolidayBalance::getAnnualRemaining).orElse(0.0)), cells));
         }
         return new MonthlyReportView.Detail(groupId, deptId, year, month,
                 days.stream().map(LocalDate::toString).toList(), empRows);
+    }
+
+    /** 请假跨度天数（起止含两端，原口径）。 */
+    private static long leaveDurationDays(LeaveRecord leave) {
+        if (leave.getStartDate() == null || leave.getEndDate() == null) {
+            return 1;
+        }
+        return java.time.temporal.ChronoUnit.DAYS.between(leave.getStartDate(), leave.getEndDate()) + 1;
     }
 
     /** 月报查看总闸：超级管理员/人事/部门负责人可看，普通员工 403（原 requireAdminHrOrDeptManager）。 */

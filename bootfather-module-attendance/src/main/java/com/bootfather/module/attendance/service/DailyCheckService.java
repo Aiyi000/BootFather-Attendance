@@ -4,12 +4,16 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.bootfather.module.attendance.domain.DailyCheckEntity;
 import com.bootfather.module.attendance.domain.EmployeeEntity;
+import com.bootfather.module.attendance.domain.LeaveRecord;
+import com.bootfather.module.attendance.domain.LeaveType;
 import com.bootfather.module.attendance.domain.PunchRecordEntity;
 import com.bootfather.module.attendance.domain.ScheduleEntity;
 import com.bootfather.module.attendance.domain.ShiftEntity;
 import com.bootfather.module.attendance.mapper.DailyCheckMapper;
 import com.bootfather.module.attendance.mapper.EmployeeMapper;
 import com.bootfather.module.attendance.mapper.IamDirectoryMapper;
+import com.bootfather.module.attendance.mapper.LeaveMapper;
+import com.bootfather.module.attendance.mapper.LeaveTypeMapper;
 import com.bootfather.module.attendance.mapper.PunchRecordMapper;
 import com.bootfather.module.attendance.mapper.ScheduleMapper;
 import com.bootfather.module.attendance.mapper.ShiftMapper;
@@ -26,12 +30,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 每日核对服务（移植自原考勤系统 AttendanceCheckService）：以排班为驱动逐人逐段判定，
+ * 每日核对服务（移植自原考勤系统 DailyCheckService）：以排班为驱动逐人逐段判定，
  * 结果一员工一天一行、重跑复用旧行更新（幂等 upsert）。
  *
  * <p>与原系统的差异（阶段取舍）：原系统核对前先同步当日打卡（Mock/钉钉），
- * 本阶段打卡靠手动录入，同步阶段 2d 再接；已批准请假整天豁免依赖审批数据，
- * 审批阶段 2c 接入前请假日会按缺卡/缺勤判定（已知缺口，勿据此对账）。</p>
+ * 本阶段打卡靠手动录入，同步阶段 2d 再接。已批准请假整天豁免已接（2c）：
+ * 请假覆盖当天记 NORMAL「请假（类型名）」、实际工时 0，与原系统一致。</p>
  */
 @Service
 public class DailyCheckService {
@@ -44,6 +48,8 @@ public class DailyCheckService {
     private final IamDirectoryMapper iamDirectoryMapper;
     private final ShiftService shiftService;
     private final AttendanceScopeService scope;
+    private final LeaveMapper leaveMapper;
+    private final LeaveTypeMapper leaveTypeMapper;
 
     @Value("${bootfather.plugins.attendance.check.late-tolerance-minutes:15}")
     private int lateTolerance;
@@ -54,7 +60,8 @@ public class DailyCheckService {
     public DailyCheckService(ScheduleMapper scheduleMapper, PunchRecordMapper punchMapper,
                              DailyCheckMapper checkMapper, EmployeeMapper employeeMapper,
                              ShiftMapper shiftMapper, IamDirectoryMapper iamDirectoryMapper,
-                             ShiftService shiftService, AttendanceScopeService scope) {
+                             ShiftService shiftService, AttendanceScopeService scope,
+                             LeaveMapper leaveMapper, LeaveTypeMapper leaveTypeMapper) {
         this.scheduleMapper = scheduleMapper;
         this.punchMapper = punchMapper;
         this.checkMapper = checkMapper;
@@ -63,6 +70,8 @@ public class DailyCheckService {
         this.iamDirectoryMapper = iamDirectoryMapper;
         this.shiftService = shiftService;
         this.scope = scope;
+        this.leaveMapper = leaveMapper;
+        this.leaveTypeMapper = leaveTypeMapper;
     }
 
     /** 某日核对结果（范围过滤：负责人本部门及下级、员工仅自己）。 */
@@ -104,6 +113,14 @@ public class DailyCheckService {
             if (employeeIds != null && !employeeIds.contains(schedule.getEmployeeId())) {
                 continue;
             }
+            // 已批准请假覆盖当天 -> 正常（请假），实际工时 0（原口径，优先于逐段判定）
+            List<LeaveRecord> leaves = leaveMapper.findApprovedOnDate(schedule.getEmployeeId(), date);
+            if (!leaves.isEmpty()) {
+                DailyCheckEntity result = upsertResult(schedule, date, "NORMAL",
+                        "请假（" + leaveTypeName(leaves.get(0).getType()) + "）", 0, null);
+                out.add(toView(result));
+                continue;
+            }
             PunchRecordEntity record = punchesByEmp.get(schedule.getEmployeeId());
             List<LocalTime> punches = record == null ? List.of()
                     : AttendanceSupport.punchesFromJson(
@@ -111,34 +128,52 @@ public class DailyCheckService {
             SegmentCheck.DayResult verdict = SegmentCheck.evaluate(
                     defsOf(schedule), punches, date, lateTolerance, earlyTolerance);
 
-            DailyCheckEntity result = checkMapper.selectOne(new LambdaQueryWrapper<DailyCheckEntity>()
-                    .eq(DailyCheckEntity::getEmployeeId, schedule.getEmployeeId())
-                    .eq(DailyCheckEntity::getWorkDate, date)
-                    .last("LIMIT 1"));
-            if (result == null) {
-                result = new DailyCheckEntity();
-                result.setEmployeeId(schedule.getEmployeeId());
-                result.setWorkDate(date);
-            }
-            result.setStatus(verdict.status());
-            result.setReason(verdict.reason());
-            result.setScheduledHours(schedule.getScheduledHours());
-            result.setActualHours(verdict.actualHours());
-            result.setSegmentDetailsJson(AttendanceSupport.segmentsToJson(verdict.segments()));
-            if (result.getId() == null) {
-                checkMapper.insert(result);
-            } else {
-                checkMapper.update(null, new LambdaUpdateWrapper<DailyCheckEntity>()
-                        .eq(DailyCheckEntity::getId, result.getId())
-                        .set(DailyCheckEntity::getStatus, result.getStatus())
-                        .set(DailyCheckEntity::getReason, result.getReason())
-                        .set(DailyCheckEntity::getScheduledHours, result.getScheduledHours())
-                        .set(DailyCheckEntity::getActualHours, result.getActualHours())
-                        .set(DailyCheckEntity::getSegmentDetailsJson, result.getSegmentDetailsJson()));
-            }
+            DailyCheckEntity result = upsertResult(schedule, date, verdict.status(), verdict.reason(),
+                    verdict.actualHours(), AttendanceSupport.segmentsToJson(verdict.segments()));
             out.add(toView(result));
         }
         return out;
+    }
+
+
+    /** 核对结果幂等 upsert（一员工一天一行，重跑复用旧行；显式 set 防 updateById 跳过 null）。 */
+    private DailyCheckEntity upsertResult(ScheduleEntity schedule, LocalDate date, String status,
+                                          String reason, double actualHours, String segmentDetailsJson) {
+        DailyCheckEntity result = checkMapper.selectOne(new LambdaQueryWrapper<DailyCheckEntity>()
+                .eq(DailyCheckEntity::getEmployeeId, schedule.getEmployeeId())
+                .eq(DailyCheckEntity::getWorkDate, date)
+                .last("LIMIT 1"));
+        if (result == null) {
+            result = new DailyCheckEntity();
+            result.setEmployeeId(schedule.getEmployeeId());
+            result.setWorkDate(date);
+        }
+        result.setStatus(status);
+        result.setReason(reason);
+        result.setScheduledHours(schedule.getScheduledHours());
+        result.setActualHours(actualHours);
+        result.setSegmentDetailsJson(segmentDetailsJson);
+        if (result.getId() == null) {
+            checkMapper.insert(result);
+        } else {
+            checkMapper.update(null, new LambdaUpdateWrapper<DailyCheckEntity>()
+                    .eq(DailyCheckEntity::getId, result.getId())
+                    .set(DailyCheckEntity::getStatus, result.getStatus())
+                    .set(DailyCheckEntity::getReason, result.getReason())
+                    .set(DailyCheckEntity::getScheduledHours, result.getScheduledHours())
+                    .set(DailyCheckEntity::getActualHours, result.getActualHours())
+                    .set(DailyCheckEntity::getSegmentDetailsJson, result.getSegmentDetailsJson()));
+        }
+        return result;
+    }
+
+    /** 假期类型名（查不到回落编码本身，原口径）。 */
+    String leaveTypeName(String code) {
+        if (code == null) {
+            return "";
+        }
+        LeaveType type = leaveTypeMapper.findByCode(code).orElse(null);
+        return type == null || type.getName() == null ? code : type.getName();
     }
 
     /** 排班对应的段定义：有班次用班次现行段（改班次后重跑按新段判定，原口径），否则排班起止拼一段。 */
