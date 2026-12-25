@@ -332,6 +332,61 @@ export const router = createRouter({
           },
         },
         {
+          path: 'attendance/employees',
+          name: 'attendance-employees',
+          component: () => import('@/views/attendance/EmployeesView.vue'),
+          meta: {
+            titleKey: 'nav.attEmployees',
+            groupKey: 'nav.attendanceGroup',
+            permission: 'attendance:employee:read',
+            keepAliveName: 'EmployeesView',
+          },
+        },
+        {
+          path: 'attendance/shifts',
+          name: 'attendance-shifts',
+          component: () => import('@/views/attendance/ShiftsView.vue'),
+          meta: {
+            titleKey: 'nav.attShifts',
+            groupKey: 'nav.attendanceGroup',
+            permission: 'attendance:shift:read',
+            keepAliveName: 'ShiftsView',
+          },
+        },
+        {
+          path: 'attendance/groups',
+          name: 'attendance-groups',
+          component: () => import('@/views/attendance/AttendanceGroupsView.vue'),
+          meta: {
+            titleKey: 'nav.attGroups',
+            groupKey: 'nav.attendanceGroup',
+            permission: 'attendance:group:read',
+            keepAliveName: 'AttendanceGroupsView',
+          },
+        },
+        {
+          path: 'attendance/scheduling',
+          name: 'attendance-scheduling',
+          component: () => import('@/views/attendance/SchedulingView.vue'),
+          meta: {
+            titleKey: 'nav.attScheduling',
+            groupKey: 'nav.attendanceGroup',
+            permission: 'attendance:schedule:read',
+            keepAliveName: 'SchedulingView',
+          },
+        },
+        {
+          path: 'attendance/work-calendar',
+          name: 'attendance-work-calendar',
+          component: () => import('@/views/attendance/WorkCalendarView.vue'),
+          meta: {
+            titleKey: 'nav.attWorkCalendar',
+            groupKey: 'nav.attendanceGroup',
+            permission: 'attendance:calendar:read',
+            keepAliveName: 'WorkCalendarView',
+          },
+        },
+        {
           path: '403',
           name: 'forbidden',
           component: () => import('@/views/error/ForbiddenView.vue'),

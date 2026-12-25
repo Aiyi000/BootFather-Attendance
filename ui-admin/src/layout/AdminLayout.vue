@@ -189,6 +189,12 @@ const BUILTIN_MENU_I18N_BY_PERM_CODE: Record<string, string> = {
   'plugin:pay:read': 'nav.pluginPay',
   'plugin:social:read': 'nav.pluginSocial',
   'plugin:workflow:read': 'nav.pluginWorkflow',
+  'attendance:root': 'nav.attendanceGroup',
+  'attendance:employee:read': 'nav.attEmployees',
+  'attendance:shift:read': 'nav.attShifts',
+  'attendance:group:read': 'nav.attGroups',
+  'attendance:schedule:read': 'nav.attScheduling',
+  'attendance:calendar:read': 'nav.attWorkCalendar',
 };
 
 const BUILTIN_MENU_I18N_BY_ROUTE: Record<string, string> = {
@@ -223,6 +229,12 @@ const BUILTIN_MENU_I18N_BY_ROUTE: Record<string, string> = {
   '/plugins/pay': 'nav.pluginPay',
   '/plugins/social': 'nav.pluginSocial',
   '/plugins/workflow': 'nav.pluginWorkflow',
+  '/attendance': 'nav.attendanceGroup',
+  '/attendance/employees': 'nav.attEmployees',
+  '/attendance/shifts': 'nav.attShifts',
+  '/attendance/groups': 'nav.attGroups',
+  '/attendance/scheduling': 'nav.attScheduling',
+  '/attendance/work-calendar': 'nav.attWorkCalendar',
 };
 
 const openApiUrl = ref<string>((import.meta.env.VITE_OPENAPI_URL || '').trim());

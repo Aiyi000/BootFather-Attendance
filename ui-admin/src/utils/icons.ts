@@ -7,6 +7,7 @@ import {
   BookOpen,
   Bot,
   Briefcase,
+  CalendarDays,
   Building,
   Building2,
   CheckSquare,
@@ -39,6 +40,7 @@ import {
   Sparkles,
   Terminal,
   Users,
+  UsersRound,
   Wrench,
 } from '@lucide/vue';
 
@@ -53,6 +55,8 @@ const ICON_REGISTRY: Record<string, Component> = {
   dashboard: LayoutDashboard,
   overview: LayoutDashboard,
   users: Users,
+  usersround: UsersRound,
+  calendardays: CalendarDays,
   user: Users,
   shield: Shield,
   shieldcheck: ShieldCheck,
