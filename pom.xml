@@ -57,6 +57,7 @@
         <module>bootfather-module-social-sso</module>
         <module>bootfather-module-chatbi</module>
         <module>bootfather-module-workflow</module>
+        <module>bootfather-module-attendance</module>
         <module>bootfather-server</module>
     </modules>
 
@@ -159,6 +160,11 @@
             <dependency>
                 <groupId>com.bootfather</groupId>
                 <artifactId>bootfather-module-workflow</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.bootfather</groupId>
+                <artifactId>bootfather-module-attendance</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

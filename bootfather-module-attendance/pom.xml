@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.bootfather</groupId>
+        <artifactId>bootfather-parent</artifactId>
+        <version>1.2.0</version>
+    </parent>
+
+    <artifactId>bootfather-module-attendance</artifactId>
+    <name>BootFather Plugin - Attendance</name>
+    <description>Pluggable attendance module (scheduling, shifts, work calendar, approval applications, DingTalk sync) migrated from the standalone DingAttendence system.</description>
+
+    <properties>
+        <!-- 与考勤系统现用版本对齐；sb4 starter 为 Boot 4 适配版（阶段 1 依赖实证） -->
+        <warm-flow.version>1.8.9</warm-flow.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.bootfather</groupId>
+            <artifactId>bootfather-core-framework</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.bootfather</groupId>
+            <artifactId>bootfather-core-auth</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.bootfather</groupId>
+            <artifactId>bootfather-core-tenant</artifactId>
+        </dependency>
+        <!-- 审批流引擎：考勤原系统 WarmFlow 平移路线，阶段 1 先验证 Boot 4 下可解析可编译 -->
+        <dependency>
+            <groupId>org.dromara.warm</groupId>
+            <artifactId>warm-flow-mybatis-plus-sb4-starter</artifactId>
+            <version>${warm-flow.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

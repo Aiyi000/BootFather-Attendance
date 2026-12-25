@@ -125,3 +125,5 @@ bootfather:
       enabled: ${BF_PLUGIN_CHATBI_ENABLED:true}
     workflow:
       enabled: ${BF_PLUGIN_WORKFLOW_ENABLED:true}
+    attendance:
+      enabled: ${BF_PLUGIN_ATTENDANCE_ENABLED:true}
