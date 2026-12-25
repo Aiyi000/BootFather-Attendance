@@ -228,7 +228,7 @@ public class ScheduleService {
     public List<ScheduleView> batch(BatchScheduleCommand cmd) {
         requireScheduleWriter();
         if (cmd.endDate().isBefore(cmd.startDate())) {
-            throw badRequest("结束日期不能早于开始日期");
+            return List.of();
         }
         scope.requireEmployeesInScope(cmd.employeeIds());
 
