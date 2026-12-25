@@ -310,7 +310,10 @@ public class ReportService {
     /** 报表员工集：组/部门过滤 + 数据范围（全部可见不滤、负责人本部门及下级）。 */
     private List<EmployeeEntity> reportEmployees(Long groupId, Long deptId) {
         LambdaQueryWrapper<EmployeeEntity> query = new LambdaQueryWrapper<>();
-        if (groupId != null) {
+        if (groupId != null && groupId == -1L) {
+            // -1=未分组（与排班 grid 口径一致，阶段 3b 补齐）
+            query.isNull(EmployeeEntity::getGroupId);
+        } else if (groupId != null) {
             query.eq(EmployeeEntity::getGroupId, groupId);
         }
         if (deptId != null) {

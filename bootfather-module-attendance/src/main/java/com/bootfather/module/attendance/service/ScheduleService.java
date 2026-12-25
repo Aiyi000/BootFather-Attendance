@@ -396,9 +396,14 @@ public class ScheduleService {
                 .toList();
     }
 
+    /** groupId 为空=全部员工；-1=未分组（阶段 3b 补齐 3a 记录的筛选缺口）；其余=具体考勤组。 */
     private List<EmployeeEntity> groupEmployees(Long groupId) {
         if (groupId == null) {
             return employeeMapper.selectList(null);
+        }
+        if (groupId == -1L) {
+            return employeeMapper.selectList(new LambdaQueryWrapper<EmployeeEntity>()
+                    .isNull(EmployeeEntity::getGroupId));
         }
         return employeeMapper.selectList(new LambdaQueryWrapper<EmployeeEntity>()
                 .eq(EmployeeEntity::getGroupId, groupId));

@@ -195,6 +195,16 @@ const BUILTIN_MENU_I18N_BY_PERM_CODE: Record<string, string> = {
   'attendance:group:read': 'nav.attGroups',
   'attendance:schedule:read': 'nav.attScheduling',
   'attendance:calendar:read': 'nav.attWorkCalendar',
+  'attendance:check:read': 'nav.attDailyCheck',
+  'attendance:report:read': 'nav.attMonthlyReport',
+  'attendance:approval:read': 'nav.attApprovals',
+  'attendance:flow:read': 'nav.attFlows',
+  'attendance:leave-type:read': 'nav.attLeaveTypes',
+  'attendance:leave-balance:read': 'nav.attLeaveBalances',
+  'attendance:overtime-policy:read': 'nav.attOvertimePolicies',
+  'attendance:overtime-conversion:read': 'nav.attOvertimeConversions',
+  'attendance:notification:read': 'nav.attNotifications',
+  'attendance:dingtalk:read': 'nav.attDingTalkSync',
 };
 
 const BUILTIN_MENU_I18N_BY_ROUTE: Record<string, string> = {
@@ -235,6 +245,16 @@ const BUILTIN_MENU_I18N_BY_ROUTE: Record<string, string> = {
   '/attendance/groups': 'nav.attGroups',
   '/attendance/scheduling': 'nav.attScheduling',
   '/attendance/work-calendar': 'nav.attWorkCalendar',
+  '/attendance/daily-check': 'nav.attDailyCheck',
+  '/attendance/monthly-report': 'nav.attMonthlyReport',
+  '/attendance/approvals': 'nav.attApprovals',
+  '/attendance/flows': 'nav.attFlows',
+  '/attendance/leave-types': 'nav.attLeaveTypes',
+  '/attendance/leave-balances': 'nav.attLeaveBalances',
+  '/attendance/overtime-policies': 'nav.attOvertimePolicies',
+  '/attendance/overtime-conversions': 'nav.attOvertimeConversions',
+  '/attendance/notifications': 'nav.attNotifications',
+  '/attendance/dingtalk-sync': 'nav.attDingTalkSync',
 };
 
 const openApiUrl = ref<string>((import.meta.env.VITE_OPENAPI_URL || '').trim());

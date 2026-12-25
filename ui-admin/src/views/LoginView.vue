@@ -18,6 +18,7 @@ import {
   Users,
 } from '@lucide/vue';
 import { authApi } from '@/api/auth';
+import { attendanceDingTalkAuthApi } from '@/api/attendance';
 import { pluginsApi } from '@/api/plugins';
 import GithubIcon from '@/components/GithubIcon.vue';
 import SocialBrandIcon from '@/components/SocialBrandIcon.vue';
@@ -28,7 +29,7 @@ import { useAuthStore } from '@/stores/auth';
 import type { CaptchaChallenge } from '@/types/iam';
 import type { PublicTenantOption } from '@/types/infra';
 import type { PublicSocialProvider } from '@/types/plugins';
-import { getStoredTenantId, setStoredTenantId } from '@/utils/http';
+import { getStoredTenantId, setStoredTenantId, setStoredToken } from '@/utils/http';
 
 defineOptions({ name: 'LoginView' });
 
@@ -139,7 +140,60 @@ function clearPendingSocialBind(): void {
   pendingSocialNickname.value = '';
 }
 
+
+// --- 考勤钉钉扫码登录（阶段 3b：后端 /public/attendance/dingtalk/oauth2/**，与平台社交 SSO 并存） ---
+const dingTalkLoading = ref(false);
+
+async function startDingTalkScanLogin(): Promise<void> {
+  if (dingTalkLoading.value) return;
+  dingTalkLoading.value = true;
+  try {
+    const res = await attendanceDingTalkAuthApi.getAuthorizeUrl();
+    if (res.state) sessionStorage.setItem('bf_att_dingtalk_state', res.state);
+    if (res.url) {
+      window.location.href = res.url;
+      return;
+    }
+    ElMessage.error(t('auth.dingTalkScanFailed'));
+  } catch {
+    ElMessage.error(t('auth.dingTalkScanFailed'));
+  } finally {
+    dingTalkLoading.value = false;
+  }
+}
+
+/** 扫码回调 302 回 /login?oauth_code=xxx&state=yyy：一次性码换 token 后水合会话。 */
+async function handleDingTalkOAuthCode(): Promise<boolean> {
+  const code = firstQueryString(route.query.oauth_code);
+  if (!code) return false;
+  const state = firstQueryString(route.query.state);
+  const savedState = sessionStorage.getItem('bf_att_dingtalk_state') || '';
+  sessionStorage.removeItem('bf_att_dingtalk_state');
+  if (savedState && state && savedState !== state) {
+    ElMessage.error(t('auth.dingTalkScanFailed'));
+    return true;
+  }
+  dingTalkLoading.value = true;
+  try {
+    const res = await attendanceDingTalkAuthApi.exchangeLoginCode(code);
+    const token = typeof res.token === 'string' ? res.token : '';
+    if (!token) throw new Error('missing token');
+    setStoredToken(token);
+    const ok = await authStore.hydrate(true);
+    if (!ok) throw new Error('hydrate failed');
+    ElMessage.success(t('auth.dingTalkScanSuccess'));
+    await router.replace(sanitizeRedirectPath(route.query.redirect));
+  } catch {
+    setStoredToken(null);
+    ElMessage.error(t('auth.dingTalkScanFailed'));
+  } finally {
+    dingTalkLoading.value = false;
+  }
+  return true;
+}
+
 onMounted(async () => {
+  if (await handleDingTalkOAuthCode()) return;
   hydratePendingSocialBind();
   await loadPublicOptions();
   await loadCaptcha();
@@ -603,7 +657,6 @@ async function handleSocialCodeSubmit(): Promise<void> {
 
             <!-- Social SSO Quick Login Row with Brand Icons -->
             <div
-              v-if="socialProviders.length > 0"
               class="pt-3.5 border-t space-y-2.5"
               style="border-color: var(--bf-border-subtle);"
             >
@@ -622,6 +675,16 @@ async function handleSocialCodeSubmit(): Promise<void> {
                 >
                   <SocialBrandIcon :provider="provider.providerCode" class="w-4 h-4 shrink-0" />
                   <span class="truncate">{{ shortSocialLabel(provider) }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="flex items-center justify-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium transition-all cursor-pointer hover:border-[var(--bf-accent)] hover:bg-[var(--bf-bg-subtle)] disabled:opacity-60"
+                  style="border-color: var(--bf-border-subtle); background: var(--bf-bg-surface); color: var(--bf-text-primary);"
+                  :disabled="dingTalkLoading"
+                  @click="startDingTalkScanLogin"
+                >
+                  <SocialBrandIcon provider="DINGTALK" class="w-4 h-4 shrink-0" />
+                  <span class="truncate">{{ t('auth.dingTalkScanLogin') }}</span>
                 </button>
               </div>
             </div>

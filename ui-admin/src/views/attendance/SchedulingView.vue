@@ -34,7 +34,7 @@ const canWrite = computed(
 const canSeeAll = computed(() => isSuperAdmin.value || isHr.value);
 
 const groups = ref<AttGroupOption[]>([]);
-/** 考勤组选择：'all'=全部员工（后端 groupId 为空）；数字字符串=具体组。未分组后端暂无独立口径，见报告遗留。 */
+/** 考勤组选择：'all'=全部员工（后端 groupId 为空）；'-1'=未分组；其余数字字符串=具体组。 */
 const groupKey = ref<string>('all');
 const groupId = computed<number | null>(() =>
   groupKey.value === 'all' ? null : Number(groupKey.value),
@@ -282,8 +282,10 @@ function markClean(): void {
 
 async function loadGroups(): Promise<void> {
   const options = await attendanceApi.listGroupOptions();
-  // 未分组（groupId=null）在后端排班接口与「全部员工」同为 groupId 为空，无法单独筛，先不展示
-  groups.value = options.filter((option) => option.groupId !== null);
+  // 未分组选项 groupId=null 映射为后端 -1 口径（阶段 3b 后端已补显式参数）
+  groups.value = options.map((option) =>
+    option.groupId === null ? { ...option, groupId: -1 } : option,
+  );
   if (groups.value.length && !groups.value.some((g) => String(g.groupId) === groupKey.value)) {
     // 部门负责人默认选第一个组；超管/人事停在「全部员工」，员工只看自己也用全部口径
     if (!canSeeAll.value && !isStaff.value) {

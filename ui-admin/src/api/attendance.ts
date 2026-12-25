@@ -1,6 +1,27 @@
 import { http } from '@/utils/http';
 import type {
+  Approval,
+  ApprovalDetail,
   AttDepartmentOption,
+  AttNotification,
+  AttPage,
+  DailyCheckRow,
+  DingTalkStatus,
+  FlowDefinition,
+  FlowVersion,
+  HolidayBalanceRow,
+  LeaveBalanceRow,
+  LeaveType,
+  MonthlyDeptRow,
+  MonthlyDetail,
+  OvertimeConversionRow,
+  OvertimePolicyRow,
+  PunchRow,
+  SaveLeaveTypePayload,
+  SaveOvertimePolicyPayload,
+  SavePunchPayload,
+  SubmitApprovalPayload,
+  SyncRun,
   AttEmployee,
   AttGroup,
   AttGroupOption,
@@ -17,7 +38,7 @@ import type {
 
 /**
  * 考勤插件接口封装（对应后端 `/api/v1/plugins/attendance/**`，http 基址已含 /api/v1）。
- * 阶段 3a 覆盖：员工档案 / 班次 / 考勤组 / 月排班 / 节假日历。
+ * 阶段 3a：员工档案 / 班次 / 考勤组 / 月排班 / 节假日历；阶段 3b：核对 / 月报 / 审批 / 流程 / 假期加班 / 钉钉 / 通知。
  */
 const BASE = '/plugins/attendance';
 
@@ -102,5 +123,305 @@ export const attendanceApi = {
   },
   deleteWorkCalendarDay(id: number): Promise<void> {
     return http.delete<void>(`${BASE}/work-calendar/${id}`);
+  },
+
+  // 每日核对（attendance:check:read/run、attendance:punch:write）
+  listDailyCheck(date: string): Promise<DailyCheckRow[]> {
+    return http.get<DailyCheckRow[]>(`${BASE}/check`, { params: { date } });
+  },
+  runDailyCheck(date: string): Promise<DailyCheckRow[]> {
+    return http.post<DailyCheckRow[]>(`${BASE}/check/run`, undefined, { params: { date } });
+  },
+  listPunches(date: string): Promise<PunchRow[]> {
+    return http.get<PunchRow[]>(`${BASE}/check/punches`, { params: { date } });
+  },
+  savePunch(payload: SavePunchPayload): Promise<PunchRow> {
+    return http.post<PunchRow>(`${BASE}/check/punches`, payload);
+  },
+
+  // 月度报表（attendance:report:read；groupId=-1 表示未分组）
+  getMonthlyDeptReport(year: number, month: number): Promise<MonthlyDeptRow[]> {
+    return http.get<MonthlyDeptRow[]>(`${BASE}/reports/monthly`, { params: { year, month } });
+  },
+  getMonthlyDetail(
+    groupId: number | null,
+    deptId: number | null,
+    year: number,
+    month: number,
+    onlyAbnormal: boolean,
+  ): Promise<MonthlyDetail> {
+    return http.get<MonthlyDetail>(`${BASE}/reports/monthly-detail`, {
+      params: {
+        ...(groupId !== null ? { groupId } : {}),
+        ...(deptId !== null ? { deptId } : {}),
+        year,
+        month,
+        onlyAbnormal,
+      },
+    });
+  },
+
+  // 申请与审批（attendance:approval:read/write，服务层按范围与待办拦截）
+  listApprovals(
+    scope: 'mine' | 'pending' | 'all',
+    page: number,
+    size: number,
+    month?: string,
+  ): Promise<AttPage<Approval>> {
+    return http.get<AttPage<Approval>>(`${BASE}/approvals`, {
+      params: { scope, page, size, ...(month ? { month } : {}) },
+    });
+  },
+  getApprovalDetail(id: number): Promise<ApprovalDetail> {
+    return http.get<ApprovalDetail>(`${BASE}/approvals/${id}`);
+  },
+  submitApproval(payload: SubmitApprovalPayload): Promise<Approval> {
+    return http.post<Approval>(`${BASE}/approvals`, payload);
+  },
+  saveApprovalDraft(payload: SubmitApprovalPayload): Promise<Approval> {
+    return http.post<Approval>(`${BASE}/approvals/draft`, payload);
+  },
+  submitApprovalDraft(id: number): Promise<Approval> {
+    return http.post<Approval>(`${BASE}/approvals/${id}/submit-draft`);
+  },
+  approveApproval(id: number, comment?: string, taskId?: number): Promise<Approval> {
+    return http.post<Approval>(`${BASE}/approvals/${id}/approve`, { comment, taskId });
+  },
+  rejectApproval(id: number, comment?: string, taskId?: number): Promise<Approval> {
+    return http.post<Approval>(`${BASE}/approvals/${id}/reject`, { comment, taskId });
+  },
+  handleApproval(id: number, comment?: string, taskId?: number): Promise<Approval> {
+    return http.post<Approval>(`${BASE}/approvals/${id}/handle`, { comment, taskId });
+  },
+  cancelApproval(id: number): Promise<Approval> {
+    return http.post<Approval>(`${BASE}/approvals/${id}/cancel`);
+  },
+  transferApproval(
+    id: number,
+    toUserId: number,
+    comment?: string,
+    taskId?: number,
+  ): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/approvals/${id}/transfer`, {
+      toUserId,
+      comment,
+      taskId,
+    });
+  },
+  addSignApproval(
+    id: number,
+    userIds: number[],
+    comment?: string,
+    taskId?: number,
+  ): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/approvals/${id}/add-sign`, {
+      userIds,
+      comment,
+      taskId,
+    });
+  },
+  returnApproval(
+    id: number,
+    targetNodeCode?: string,
+    comment?: string,
+    taskId?: number,
+  ): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/approvals/${id}/return`, {
+      targetNodeCode,
+      comment,
+      taskId,
+    });
+  },
+  commentApproval(id: number, comment: string): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/approvals/${id}/comment`, { comment });
+  },
+
+  // 流程定制（attendance:flow:read 超管+人事 / :write 仅超管；自选节点与预览走 approval:read）
+  listFlows(): Promise<FlowDefinition[]> {
+    return http.get<FlowDefinition[]>(`${BASE}/flows`);
+  },
+  getFlow(flowCode: string): Promise<FlowDefinition> {
+    return http.get<FlowDefinition>(`${BASE}/flows/${flowCode}`);
+  },
+  getFlowById(id: number): Promise<FlowDefinition> {
+    return http.get<FlowDefinition>(`${BASE}/flows/by-id/${id}`);
+  },
+  listFlowVersions(flowCode: string): Promise<FlowVersion[]> {
+    return http.get<FlowVersion[]>(`${BASE}/flows/${flowCode}/versions`);
+  },
+  getFlowSelfSelectNodes(flowCode: string): Promise<Record<string, string>> {
+    return http.get<Record<string, string>>(`${BASE}/flows/${flowCode}/self-select-nodes`);
+  },
+  previewFlow(
+    flowCode: string,
+    params: { days?: number; hours?: number; subType?: string; dept?: string },
+  ): Promise<Record<string, unknown>> {
+    return http.get<Record<string, unknown>>(`${BASE}/flows/${flowCode}/preview`, { params });
+  },
+  testFlowScript(
+    flowCode: string,
+    script: string,
+    input: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/flows/${flowCode}/test-script`, {
+      script,
+      input,
+    });
+  },
+  createFlow(payload: FlowDefinition): Promise<FlowDefinition> {
+    return http.post<FlowDefinition>(`${BASE}/flows`, payload);
+  },
+  updateFlowDraft(id: number, payload: FlowDefinition): Promise<FlowDefinition> {
+    return http.put<FlowDefinition>(`${BASE}/flows/${id}`, payload);
+  },
+  publishFlow(id: number): Promise<FlowDefinition> {
+    return http.post<FlowDefinition>(`${BASE}/flows/${id}/publish`);
+  },
+  unpublishFlow(id: number): Promise<FlowDefinition> {
+    return http.post<FlowDefinition>(`${BASE}/flows/${id}/unpublish`);
+  },
+  enableFlow(id: number): Promise<FlowDefinition> {
+    return http.post<FlowDefinition>(`${BASE}/flows/${id}/enable`);
+  },
+  disableFlow(id: number): Promise<FlowDefinition> {
+    return http.post<FlowDefinition>(`${BASE}/flows/${id}/disable`);
+  },
+  deleteFlowDraft(id: number): Promise<Record<string, unknown>> {
+    return http.delete<Record<string, unknown>>(`${BASE}/flows/${id}`);
+  },
+
+  // 假期类型（read 全角色供下拉 / write 超管+人事 / delete 仅超管）
+  listLeaveTypes(enabledOnly = false): Promise<LeaveType[]> {
+    return http.get<LeaveType[]>(`${BASE}/leave-types`, {
+      params: enabledOnly ? { enabled: true } : undefined,
+    });
+  },
+  createLeaveType(payload: SaveLeaveTypePayload): Promise<LeaveType> {
+    return http.post<LeaveType>(`${BASE}/leave-types`, payload);
+  },
+  updateLeaveType(id: number, payload: SaveLeaveTypePayload): Promise<LeaveType> {
+    return http.put<LeaveType>(`${BASE}/leave-types/${id}`, payload);
+  },
+  deleteLeaveType(id: number): Promise<void> {
+    return http.delete<void>(`${BASE}/leave-types/${id}`);
+  },
+
+  // 假期余额（read 范围过滤 / write 仅超管重算）
+  listLeaveBalances(year: number): Promise<LeaveBalanceRow[]> {
+    return http.get<LeaveBalanceRow[]>(`${BASE}/leave-balances`, { params: { year } });
+  },
+  recalculateLeaveBalances(year: number): Promise<unknown> {
+    return http.post<unknown>(`${BASE}/leave-balances/recalculate`, undefined, {
+      params: { year },
+    });
+  },
+  listHolidayBalances(year: number): Promise<HolidayBalanceRow[]> {
+    return http.get<HolidayBalanceRow[]>(`${BASE}/holiday-balances`, { params: { year } });
+  },
+  recalculateHolidayBalances(year: number): Promise<unknown> {
+    return http.post<unknown>(`${BASE}/holiday-balances/recalculate`, undefined, {
+      params: { year },
+    });
+  },
+
+  // 加班策略与转换
+  listOvertimePolicies(): Promise<OvertimePolicyRow[]> {
+    return http.get<OvertimePolicyRow[]>(`${BASE}/overtime-policies`);
+  },
+  getEffectiveOvertimePolicy(): Promise<{
+    mode: string;
+    ratioWeekday: number;
+    ratioWeekend: number;
+    ratioHoliday: number;
+    source: string;
+  }> {
+    return http.get(`${BASE}/overtime-policies/effective`);
+  },
+  updateOvertimePolicy(
+    groupId: number,
+    payload: SaveOvertimePolicyPayload,
+  ): Promise<Record<string, unknown>> {
+    return http.put<Record<string, unknown>>(`${BASE}/overtime-policies/${groupId}`, payload);
+  },
+  listOvertimeConversions(status?: string): Promise<OvertimeConversionRow[]> {
+    return http.get<OvertimeConversionRow[]>(`${BASE}/overtime-conversions`, {
+      params: status ? { status } : undefined,
+    });
+  },
+  getOvertimeConversionByApproval(
+    approvalId: number,
+  ): Promise<OvertimeConversionRow | null> {
+    return http.get<OvertimeConversionRow | null>(
+      `${BASE}/overtime-conversions/by-approval/${approvalId}`,
+    );
+  },
+  decideOvertimeConversion(
+    id: number,
+    payload: { mode: string; compOffOvertimeHours?: number; workOvertimeHours?: number },
+  ): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(
+      `${BASE}/overtime-conversions/${id}/decide`,
+      payload,
+    );
+  },
+
+  // 钉钉同步（read/sync 超管+人事，admin 仅超管）
+  getDingTalkStatus(): Promise<DingTalkStatus> {
+    return http.get<DingTalkStatus>(`${BASE}/dingtalk/status`);
+  },
+  syncDingTalkPeople(groupId?: string): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/dingtalk/sync-people`, undefined, {
+      params: groupId ? { groupId } : undefined,
+    });
+  },
+  syncDingTalkAttendance(
+    start: string,
+    end: string,
+    dept?: string,
+  ): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/dingtalk/sync-attendance`, undefined, {
+      params: { start, end, ...(dept ? { dept } : {}) },
+    });
+  },
+  listDingTalkSyncRuns(page: number, size: number): Promise<AttPage<SyncRun>> {
+    return http.get<AttPage<SyncRun>>(`${BASE}/dingtalk/sync-runs`, { params: { page, size } });
+  },
+  syncDingTalkLeaveStatus(start: string, end: string): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/dingtalk/sync-leave-status`, undefined, {
+      params: { start, end },
+    });
+  },
+  pushDingTalkHolidayBalance(year: number): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(
+      `${BASE}/dingtalk/holiday-balance/push`,
+      undefined,
+      { params: { year } },
+    );
+  },
+
+  // 站内通知（仅本人）
+  listNotifications(limit = 50): Promise<AttNotification[]> {
+    return http.get<AttNotification[]>(`${BASE}/notifications`, { params: { limit } });
+  },
+  getNotificationUnreadCount(): Promise<{ unreadCount: number }> {
+    return http.get<{ unreadCount: number }>(`${BASE}/notifications/unread-count`);
+  },
+  markNotificationRead(id: number): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/notifications/${id}/read`);
+  },
+  markAllNotificationsRead(): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>(`${BASE}/notifications/read-all`);
+  },
+};
+
+/** 钉钉扫码登录公开接口（登录页用，无需先登录）。 */
+export const attendanceDingTalkAuthApi = {
+  getAuthorizeUrl(): Promise<Record<string, string>> {
+    return http.get<Record<string, string>>('/public/attendance/dingtalk/oauth2/authorize-url');
+  },
+  exchangeLoginCode(code: string): Promise<Record<string, unknown>> {
+    return http.post<Record<string, unknown>>('/public/attendance/dingtalk/oauth2/token', {
+      code,
+    });
   },
 };
