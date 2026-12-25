@@ -3,6 +3,7 @@ package com.bootfather.module.attendance.config;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -17,6 +18,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @AutoConfiguration
 @ConditionalOnProperty(prefix = "bootfather.plugins.attendance", name = "enabled", havingValue = "true", matchIfMissing = true)
 @MapperScan("com.bootfather.module.attendance.mapper")
+@EnableConfigurationProperties(AttendanceDingTalkProperties.class)
 @ComponentScan("com.bootfather.module.attendance")
 @EnableScheduling
 public class BootFatherAttendanceAutoConfiguration {
